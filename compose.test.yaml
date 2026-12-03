@@ -11,10 +11,10 @@ services:
     pids_limit: 200
     mem_limit: 256m
     ports: ["127.0.0.1:18080:8080", "127.0.0.1:18090:8090"]
+    extra_hosts: ["host.docker.internal:host-gateway"]
     volumes:
       - ${E2E_DIR:?}/server:/vault
       - ${E2E_DIR:?}/bare.git:/remote/bare.git
-      - ${E2E_DIR:?}/state:/state
     environment:
       SERVICE_NAME: obsi-mcp
       ENV: test
@@ -32,11 +32,12 @@ services:
       LISTEN_MCP: ":8080"
       LISTEN_SERVICE_HTTP: ":8090"
       MCP_PUBLIC_URL: http://127.0.0.1:18080
-      AUTH_PASSWORD_HASH: ${E2E_PASSWORD_HASH:?}
-      AUTH_TOKEN_SIGNING_KEY: ${E2E_SIGNING_KEY:?}
-      AUTH_ACCESS_TOKEN_TTL: 30m
-      AUTH_REFRESH_TOKEN_TTL: 720h
-      AUTH_STATE_FILE: /state/oauth.json
+      AUTH_ISSUER: https://auth.example.invalid/application/o/obsi-e2e/
+      AUTH_CLIENT_ID: obsi-e2e
+      AUTH_AUTHORIZE_URL: https://auth.example.invalid/application/o/authorize/
+      AUTH_TOKEN_URL: https://auth.example.invalid/application/o/token/
+      # Поддельный Authentik из scripts/fakeAuthentik.py на хосте
+      AUTH_JWKS_URL: http://host.docker.internal:18091/jwks/
       AUTH_LOOPBACK_REDIRECT_PATHS: /callback,/mcp-oauth-callback
       GIT_CONFIG_COUNT: "1"
       GIT_CONFIG_KEY_0: safe.directory

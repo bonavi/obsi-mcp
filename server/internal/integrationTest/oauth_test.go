@@ -1,167 +1,111 @@
 package integrationTest
 
 import (
-	"crypto/sha256"
+	"bytes"
+	"crypto/rand"
+	"crypto/rsa"
 	"encoding/base64"
 	"encoding/json"
-	"io"
+	"math/big"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/golang-jwt/jwt/v5"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
-	"golang.org/x/crypto/argon2"
 
-	"pkg/jwtManager"
 	oauthEndpointHTTP "server/internal/modules/oauth/endpoint/http"
 	oauthModel "server/internal/modules/oauth/model"
-	oauthRepository "server/internal/modules/oauth/repository"
+	oauthNetwork "server/internal/modules/oauth/network"
 	oauthService "server/internal/modules/oauth/service"
 	mcpTransport "server/internal/utils/mcp"
 )
 
 const (
-	testPassword = "correct horse battery staple"            // Пароль в тестах
-	testVerifier = "test-code-verifier-0123456789"           // PKCE verifier в тестах
+	testClientID = "obsi-test"                               // client_id провайдера в тестах
+	testKeyID    = "test-key"                                // kid ключа подписи в тестах
 	testRedirect = "https://claude.ai/api/mcp/auth_callback" // Адрес возврата в тестах
 )
 
 // testLoopbackPaths — пути возврата локальных клиентов в тестах, как в проде
 var testLoopbackPaths = []string{"/callback", "/mcp-oauth-callback"}
 
-// authServer — сервер авторизации в тесте
-type authServer struct {
-	url       string // Адрес сервера
-	stateFile string // Файл сессий
-}
-
 // noRedirectClient не следует за редиректами: нужен их адрес
 var noRedirectClient = &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }} //nolint:exhaustruct
 
-// passwordHash считает хэш пароля с минимально допустимыми параметрами
-func passwordHash() string {
-	salt := []byte("0123456789abcdef")
-	hash := argon2.IDKey([]byte(testPassword), salt, 1, 32*1024, 1, 32)
-	return "$argon2id$v=19$m=32768,t=1,p=1$" + base64.RawStdEncoding.EncodeToString(salt) + "$" + base64.RawStdEncoding.EncodeToString(hash)
+// authServer — MCP с фасадом и поддельный Authentik в тесте
+type authServer struct {
+	url       string          // Адрес MCP
+	issuer    string          // issuer поддельного провайдера
+	tokenURL  string          // Адрес выдачи токенов поддельного провайдера
+	key       *rsa.PrivateKey // Ключ подписи провайдера
+	jwksCalls *int            // Сколько раз MCP читал JWKS
 }
 
-// newAuthServer поднимает MCP вместе с OAuth, как в main.go
+// newAuthServer поднимает поддельный Authentik и MCP с фасадом, как в main.go
 func newAuthServer(t *testing.T, server *sdk.Server) (*httptest.Server, *authServer) {
 	t.Helper()
-	jwtManager.Init([]byte("test-signing-key-test-signing-key"), 30*time.Minute, 720*time.Hour)
-	stateFile := filepath.Join(t.TempDir(), "state.json")
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	provider := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+		calls++
+		json.NewEncoder(writer).Encode(map[string]any{"keys": []map[string]string{{
+			"kid": testKeyID, "kty": "RSA", "use": "sig", "alg": "RS256",
+			"n": base64.RawURLEncoding.EncodeToString(key.N.Bytes()),
+			"e": base64.RawURLEncoding.EncodeToString(big.NewInt(int64(key.E)).Bytes()),
+		}}})
+	}))
+	t.Cleanup(provider.Close)
+
 	mux := http.NewServeMux()
-	testServer := httptest.NewUnstartedServer(mux)
-	testServer.Start()
-	mountOAuth(t, mux, server, stateFile, testServer.URL)
-	return testServer, &authServer{url: testServer.URL, stateFile: stateFile}
-}
-
-// mountOAuth подключает маршруты OAuth и MCP
-func mountOAuth(t *testing.T, mux *http.ServeMux, server *sdk.Server, stateFile, publicURL string) {
-	t.Helper()
-	repository, err := oauthRepository.NewOAuthRepository(stateFile)
-	if err != nil {
-		t.Fatal(err)
+	testServer := httptest.NewServer(mux)
+	auth := &authServer{
+		url: testServer.URL, issuer: provider.URL + "/application/o/obsi-test/",
+		tokenURL: provider.URL + "/application/o/token/", key: key, jwksCalls: &calls,
 	}
-	service, err := oauthService.NewOAuthService(repository, oauthService.Config{
-		PublicURL: publicURL, AccessTokenTTL: 30 * time.Minute, RefreshTokenTTL: 720 * time.Hour,
-		PasswordHash: passwordHash(), ClientKey: []byte("client-key"),
-		LoopbackRedirectPaths: testLoopbackPaths,
+	service := oauthService.NewOAuthService(oauthNetwork.NewOAuthNetwork(provider.URL+"/jwks/"), oauthModel.Config{
+		PublicURL: testServer.URL, Issuer: auth.issuer, ClientID: testClientID,
+		AuthorizeURL: provider.URL + "/application/o/authorize/", TokenURL: auth.tokenURL,
+		LoopbackRedirects: testLoopbackPaths,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
 	oauthEndpointHTTP.NewOAuthEndpoint(service).Register(mux)
-	mux.Handle("GET "+mcpTransport.ResourceMetadataPath, mcpTransport.NewResourceMetadataHandler(publicURL))
-	mux.Handle("/", mcpTransport.NewHandler(server, service, publicURL))
+	mux.Handle("GET "+mcpTransport.ResourceMetadataPath, mcpTransport.NewResourceMetadataHandler(testServer.URL))
+	mux.Handle("/", mcpTransport.NewHandler(server, service, testServer.URL))
+	return testServer, auth
 }
 
-// register регистрирует клиента и возвращает client_id
-func (a *authServer) register(t *testing.T, redirect string) (int, string) {
+// sign подписывает токен; change правит поля до подписи
+func (a *authServer) sign(t *testing.T, change func(jwt.MapClaims), key *rsa.PrivateKey, keyID string) string {
 	t.Helper()
-	body, _ := json.Marshal(oauthModel.RegisterClientReq{ClientName: "Тест", RedirectURIs: []string{redirect}})
-	response, err := http.Post(a.url+"/oauth/register", "application/json", strings.NewReader(string(body)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer response.Body.Close()
-	var res oauthModel.RegisterClientRes
-	json.NewDecoder(response.Body).Decode(&res)
-	return response.StatusCode, res.ClientID
-}
-
-// authorize отправляет форму входа
-func (a *authServer) authorize(t *testing.T, clientID, redirect, password string, change func(url.Values)) *http.Response {
-	t.Helper()
-	sum := sha256.Sum256([]byte(testVerifier))
-	form := url.Values{
-		"client_id": {clientID}, "redirect_uri": {redirect}, "response_type": {"code"},
-		"code_challenge": {base64.RawURLEncoding.EncodeToString(sum[:])}, "code_challenge_method": {"S256"},
-		"resource": {a.url}, "state": {"xyz"}, "password": {password},
+	claims := jwt.MapClaims{
+		"iss": a.issuer, "aud": testClientID, "sub": "user",
+		"exp": time.Now().Add(10 * time.Minute).Unix(), "iat": time.Now().Unix(),
 	}
 	if change != nil {
-		change(form)
+		change(claims)
 	}
-	response, err := noRedirectClient.PostForm(a.url+"/oauth/authorize", form)
+	token := jwt.NewWithClaims(jwt.SigningMethodRS256, claims)
+	token.Header["kid"] = keyID
+	signed, err := token.SignedString(key)
 	if err != nil {
 		t.Fatal(err)
 	}
-	response.Body.Close()
-	return response
+	return signed
 }
 
-// code проходит вход и возвращает client_id и код
-func (a *authServer) code(t *testing.T) (string, string) {
+// token выдаёт действующий access-токен провайдера
+func (a *authServer) token(t *testing.T) string {
 	t.Helper()
-	_, clientID := a.register(t, testRedirect)
-	response := a.authorize(t, clientID, testRedirect, testPassword, nil)
-	if response.StatusCode != http.StatusFound {
-		t.Fatalf("authorize status %d", response.StatusCode)
-	}
-	location, err := url.Parse(response.Header.Get("Location"))
-	if err != nil || location.Query().Get("state") != "xyz" {
-		t.Fatalf("location %v", response.Header.Get("Location"))
-	}
-	return clientID, location.Query().Get("code")
+	return a.sign(t, nil, a.key, testKeyID)
 }
 
-// token вызывает эндпоинт токенов
-func (a *authServer) token(t *testing.T, form url.Values) (int, oauthModel.TokenRes, string) {
-	t.Helper()
-	response, err := http.PostForm(a.url+"/oauth/token", form)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer response.Body.Close()
-	body, _ := io.ReadAll(response.Body)
-	var res oauthModel.TokenRes
-	json.Unmarshal(body, &res)
-	return response.StatusCode, res, string(body)
-}
-
-// exchangeForm собирает обмен кода
-func exchangeForm(clientID, code string) url.Values {
-	return url.Values{"grant_type": {"authorization_code"}, "code": {code}, "client_id": {clientID}, "redirect_uri": {testRedirect}, "code_verifier": {testVerifier}}
-}
-
-// login проходит весь вход и возвращает токены
-func (a *authServer) login(t *testing.T) oauthModel.TokenRes {
-	t.Helper()
-	clientID, code := a.code(t)
-	status, res, body := a.token(t, exchangeForm(clientID, code))
-	if status != http.StatusOK || res.AccessToken == "" || res.RefreshToken == "" {
-		t.Fatalf("token: %d %s", status, body)
-	}
-	return res
-}
-
-// bareAuth поднимает OAuth с пустым MCP-сервером
+// bareAuth поднимает MCP без инструментов
 func bareAuth(t *testing.T) *authServer {
 	t.Helper()
 	testServer, auth := newAuthServer(t, mcpTransport.NewServer("test"))
@@ -169,13 +113,13 @@ func bareAuth(t *testing.T) *authServer {
 	return auth
 }
 
-// mcpStatus возвращает код ответа MCP на токен
+// mcpStatus отправляет ping с токеном и возвращает код ответа
 func (a *authServer) mcpStatus(t *testing.T, token string) int {
 	t.Helper()
 	request, _ := http.NewRequest(http.MethodPost, a.url+"/", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"ping"}`))
+	request.Header.Set("Authorization", "Bearer "+token)
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Accept", "application/json, text/event-stream")
-	request.Header.Set("Authorization", "Bearer "+token)
 	response, err := http.DefaultClient.Do(request)
 	if err != nil {
 		t.Fatal(err)
@@ -184,233 +128,136 @@ func (a *authServer) mcpStatus(t *testing.T, token string) int {
 	return response.StatusCode
 }
 
+// getJSON читает JSON по адресу
+func getJSON(t *testing.T, address string) map[string]any {
+	t.Helper()
+	response, err := http.Get(address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	var body map[string]any
+	json.NewDecoder(response.Body).Decode(&body)
+	return body
+}
+
+// register регистрирует клиента и возвращает код ответа и client_id
+func (a *authServer) register(t *testing.T, redirect string) (int, string) {
+	t.Helper()
+	body, _ := json.Marshal(map[string]any{"client_name": "test", "redirect_uris": []string{redirect}})
+	response, err := http.Post(a.url+"/oauth/register", "application/json", bytes.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	var res map[string]any
+	json.NewDecoder(response.Body).Decode(&res)
+	clientID, _ := res["client_id"].(string)
+	return response.StatusCode, clientID
+}
+
 func TestDiscovery(t *testing.T) {
 	auth := bareAuth(t)
+	resource := getJSON(t, auth.url+mcpTransport.ResourceMetadataPath)
+	if servers, _ := resource["authorization_servers"].([]any); len(servers) != 1 || servers[0] != auth.url {
+		t.Fatalf("authorization_servers: %v", resource["authorization_servers"])
+	}
+	metadata := getJSON(t, auth.url+"/.well-known/oauth-authorization-server")
+	if metadata["issuer"] != auth.url || metadata["registration_endpoint"] != auth.url+"/oauth/register" ||
+		metadata["authorization_endpoint"] != auth.url+"/oauth/authorize" || metadata["token_endpoint"] != auth.tokenURL {
+		t.Fatalf("metadata: %v", metadata)
+	}
 	response, err := http.Post(auth.url+"/", "application/json", strings.NewReader("{}"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	response.Body.Close()
-	if response.StatusCode != http.StatusUnauthorized || !strings.Contains(response.Header.Get("WWW-Authenticate"), mcpTransport.ResourceMetadataPath) {
-		t.Fatalf("401 without pointer: %d %q", response.StatusCode, response.Header.Get("WWW-Authenticate"))
+	if !strings.Contains(response.Header.Get("WWW-Authenticate"), "resource_metadata=") {
+		t.Fatalf("WWW-Authenticate: %q", response.Header.Get("WWW-Authenticate"))
 	}
-	metadata, err := http.Get(auth.url + "/.well-known/oauth-authorization-server")
+}
+
+func TestRegisterGivesProviderClient(t *testing.T) {
+	auth := bareAuth(t)
+	for _, redirect := range []string{testRedirect, "http://localhost:5555/callback", "http://127.0.0.1:1/mcp-oauth-callback"} {
+		if status, clientID := auth.register(t, redirect); status != http.StatusCreated || clientID != testClientID {
+			t.Errorf("%s: %d %q", redirect, status, clientID)
+		}
+	}
+	for _, redirect := range []string{"https://evil.example/cb", "http://localhost:5555/other", "http://evil.example/callback", "https://claude.ai/other"} {
+		if status, _ := auth.register(t, redirect); status != http.StatusBadRequest {
+			t.Errorf("%s: %d", redirect, status)
+		}
+	}
+}
+
+func TestAuthorizeRedirectsToAuthentik(t *testing.T) {
+	auth := bareAuth(t)
+	query := url.Values{
+		"client_id": {testClientID}, "redirect_uri": {testRedirect}, "response_type": {"code"},
+		"code_challenge": {"abc"}, "code_challenge_method": {"S256"}, "state": {"s1"},
+		"scope": {"profile"}, "resource": {auth.url},
+	}
+	response, err := noRedirectClient.Get(auth.url + "/oauth/authorize?" + query.Encode())
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer metadata.Body.Close()
-	body, _ := io.ReadAll(metadata.Body)
-	if !strings.Contains(string(body), `"S256"`) || !strings.Contains(string(body), "/oauth/register") {
-		t.Fatalf("metadata %s", body)
+	response.Body.Close()
+	if response.StatusCode != http.StatusFound {
+		t.Fatalf("status %d", response.StatusCode)
 	}
-}
-
-func TestRegisterRejectsForeignRedirects(t *testing.T) {
-	auth := bareAuth(t)
-	for _, redirect := range []string{"https://evil.example/callback", "http://claude.ai/api/mcp/auth_callback", "https://claude.ai.evil.example/api/mcp/auth_callback", "http://localhost:1234/other", "http://user@localhost:1234/callback", "javascript:alert(1)"} {
-		if status, _ := auth.register(t, redirect); status != http.StatusBadRequest {
-			t.Errorf("%s: status %d", redirect, status)
+	location, _ := url.Parse(response.Header.Get("Location"))
+	params := location.Query()
+	if !strings.HasSuffix(location.Path, "/application/o/authorize/") {
+		t.Errorf("path %s", location.Path)
+	}
+	if params.Get("scope") != "profile openid offline_access" {
+		t.Errorf("scope %q", params.Get("scope"))
+	}
+	if params.Has("resource") {
+		t.Error("resource must not go to Authentik")
+	}
+	for _, key := range []string{"client_id", "redirect_uri", "response_type", "code_challenge", "code_challenge_method", "state"} {
+		if params.Get(key) != query.Get(key) {
+			t.Errorf("%s: %q", key, params.Get(key))
 		}
 	}
-	for _, redirect := range []string{testRedirect, "http://localhost:3118/callback", "http://127.0.0.1:9/callback", "http://127.0.0.1:33389/mcp-oauth-callback"} {
-		if status, _ := auth.register(t, redirect); status != http.StatusCreated {
-			t.Errorf("%s: status %d", redirect, status)
-		}
-	}
 }
 
-func TestAuthorizeRejectsTampering(t *testing.T) {
+func TestTokenChecks(t *testing.T) {
 	auth := bareAuth(t)
-	_, clientID := auth.register(t, testRedirect)
-
-	// Подпись client_id защищает данные клиента
-	if response := auth.authorize(t, clientID+"x", testRedirect, testPassword, nil); response.StatusCode != http.StatusBadRequest {
-		t.Errorf("forged client: %d", response.StatusCode)
-	}
-
-	// Чужой адрес возврата не получает редирект
-	if response := auth.authorize(t, clientID, "https://evil.example/cb", testPassword, nil); response.StatusCode != http.StatusBadRequest || response.Header.Get("Location") != "" {
-		t.Errorf("foreign redirect: %d %q", response.StatusCode, response.Header.Get("Location"))
-	}
-
-	// Без PKCE кода нет
-	response := auth.authorize(t, clientID, testRedirect, testPassword, func(form url.Values) { form.Del("code_challenge") })
-	if strings.Contains(response.Header.Get("Location"), "code=") {
-		t.Error("code issued without PKCE")
-	}
-
-	// Чужой resource
-	response = auth.authorize(t, clientID, testRedirect, testPassword, func(form url.Values) { form.Set("resource", "https://other.example") })
-	if !strings.Contains(response.Header.Get("Location"), "invalid_target") {
-		t.Errorf("foreign resource: %q", response.Header.Get("Location"))
-	}
-}
-
-func TestLoopbackPortIsIgnored(t *testing.T) {
-	auth := bareAuth(t)
-	_, clientID := auth.register(t, "http://localhost/callback")
-	if response := auth.authorize(t, clientID, "http://localhost:3118/callback", testPassword, nil); response.StatusCode != http.StatusFound {
-		t.Errorf("status %d", response.StatusCode)
-	}
-	if response := auth.authorize(t, clientID, "http://127.0.0.1:3118/callback", testPassword, nil); response.StatusCode != http.StatusBadRequest {
-		t.Errorf("other host: status %d", response.StatusCode)
-	}
-	if response := auth.authorize(t, clientID, "http://localhost:3118/mcp-oauth-callback", testPassword, nil); response.StatusCode != http.StatusBadRequest {
-		t.Errorf("other path: status %d", response.StatusCode)
-	}
-}
-
-func TestPasswordLockout(t *testing.T) {
-	auth := bareAuth(t)
-	_, clientID := auth.register(t, testRedirect)
-	for i := range 5 {
-		if response := auth.authorize(t, clientID, testRedirect, "wrong", nil); response.StatusCode != http.StatusUnauthorized {
-			t.Fatalf("attempt %d: %d", i, response.StatusCode)
-		}
-	}
-
-	// После блокировки не проходит даже верный пароль
-	if response := auth.authorize(t, clientID, testRedirect, testPassword, nil); response.StatusCode != http.StatusTooManyRequests {
-		t.Fatalf("locked: %d", response.StatusCode)
-	}
-}
-
-func TestCodeRules(t *testing.T) {
-	auth := bareAuth(t)
-
-	// Код одноразовый
-	clientID, code := auth.code(t)
-	if status, _, body := auth.token(t, exchangeForm(clientID, code)); status != http.StatusOK {
-		t.Fatalf("first exchange: %s", body)
-	}
-	if status, _, _ := auth.token(t, exchangeForm(clientID, code)); status != http.StatusBadRequest {
-		t.Errorf("second exchange: %d", status)
-	}
-
-	// Неверный verifier сжигает код
-	clientID, code = auth.code(t)
-	form := exchangeForm(clientID, code)
-	form.Set("code_verifier", "wrong")
-	if status, _, _ := auth.token(t, form); status != http.StatusBadRequest {
-		t.Errorf("bad verifier: %d", status)
-	}
-	if status, _, _ := auth.token(t, exchangeForm(clientID, code)); status != http.StatusBadRequest {
-		t.Errorf("code survived a bad verifier: %d", status)
-	}
-
-	// Другой redirect_uri и resource
-	clientID, code = auth.code(t)
-	form = exchangeForm(clientID, code)
-	form.Set("redirect_uri", "http://localhost:1/callback")
-	if status, _, _ := auth.token(t, form); status != http.StatusBadRequest {
-		t.Errorf("bad redirect: %d", status)
-	}
-	clientID, code = auth.code(t)
-	form = exchangeForm(clientID, code)
-	form.Set("resource", "https://other.example")
-	if status, _, _ := auth.token(t, form); status != http.StatusBadRequest {
-		t.Errorf("bad resource: %d", status)
-	}
-}
-
-func TestRefreshRotationAndTheft(t *testing.T) {
-	auth := bareAuth(t)
-	first := auth.login(t)
-	if status := auth.mcpStatus(t, first.AccessToken); status != http.StatusOK {
+	if status := auth.mcpStatus(t, auth.token(t)); status != http.StatusOK {
 		t.Fatalf("valid token: %d", status)
 	}
-
-	// Ротация выдаёт новый токен
-	refresh := func(token string) (int, oauthModel.TokenRes) {
-		status, res, _ := auth.token(t, url.Values{"grant_type": {"refresh_token"}, "refresh_token": {token}})
-		return status, res
+	otherKey, _ := rsa.GenerateKey(rand.Reader, 2048)
+	hmacToken, _ := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
+		"iss": auth.issuer, "aud": testClientID, "exp": time.Now().Add(time.Minute).Unix(),
+	}).SignedString(auth.key.N.Bytes())
+	cases := map[string]string{
+		"чужой issuer":    auth.sign(t, func(c jwt.MapClaims) { c["iss"] = "https://auth.example/application/o/obsi-kss/" }, auth.key, testKeyID),
+		"чужой client_id": auth.sign(t, func(c jwt.MapClaims) { c["aud"] = "obsi-kss" }, auth.key, testKeyID),
+		"просрочен":       auth.sign(t, func(c jwt.MapClaims) { c["exp"] = time.Now().Add(-time.Minute).Unix() }, auth.key, testKeyID),
+		"без срока":       auth.sign(t, func(c jwt.MapClaims) { delete(c, "exp") }, auth.key, testKeyID),
+		"чужой ключ":      auth.sign(t, nil, otherKey, testKeyID),
+		"незнакомый kid":  auth.sign(t, nil, otherKey, "other"),
+		"HMAC":            hmacToken,
+		"мусор":           "garbage",
 	}
-	status, second := refresh(first.RefreshToken)
-	if status != http.StatusOK || second.RefreshToken == first.RefreshToken {
-		t.Fatalf("rotation: %d", status)
-	}
-
-	// Повтор старого токена отзывает всю цепочку, включая действующий access
-	if status, _ = refresh(first.RefreshToken); status != http.StatusBadRequest {
-		t.Fatalf("reuse: %d", status)
-	}
-	if status, _ = refresh(second.RefreshToken); status != http.StatusBadRequest {
-		t.Errorf("family survived: %d", status)
-	}
-	if status = auth.mcpStatus(t, second.AccessToken); status != http.StatusUnauthorized {
-		t.Errorf("access survived revocation: %d", status)
-	}
-}
-
-func TestRefreshTokenIsNotAccessToken(t *testing.T) {
-	auth := bareAuth(t)
-	tokens := auth.login(t)
-	for _, token := range []string{tokens.RefreshToken, "garbage", ""} {
+	for name, token := range cases {
 		if status := auth.mcpStatus(t, token); status != http.StatusUnauthorized {
-			t.Errorf("token %q: %d", token, status)
+			t.Errorf("%s: %d", name, status)
 		}
 	}
 }
 
-func TestSessionsSurviveRestartAndHideTokens(t *testing.T) {
+func TestUnknownKeyIDDoesNotFloodAuthentik(t *testing.T) {
 	auth := bareAuth(t)
-	tokens := auth.login(t)
-
-	content, err := os.ReadFile(auth.stateFile)
-	if err != nil {
-		t.Fatal(err)
+	otherKey, _ := rsa.GenerateKey(rand.Reader, 2048)
+	auth.mcpStatus(t, auth.token(t))
+	for range 5 {
+		auth.mcpStatus(t, auth.sign(t, nil, otherKey, "other"))
 	}
-	if strings.Contains(string(content), tokens.RefreshToken) {
-		t.Fatal("refresh token stored in plain text")
-	}
-	info, err := os.Stat(auth.stateFile)
-	if err != nil || info.Mode().Perm() != 0o600 {
-		t.Fatalf("mode: %v %v", info.Mode(), err)
-	}
-
-	// Новый экземпляр читает тот же файл
-	repository, err := oauthRepository.NewOAuthRepository(auth.stateFile)
-	if err != nil {
-		t.Fatal(err)
-	}
-	service, err := oauthService.NewOAuthService(repository, oauthService.Config{
-		PublicURL: auth.url, AccessTokenTTL: time.Minute, RefreshTokenTTL: time.Hour, PasswordHash: passwordHash(), ClientKey: []byte("client-key"),
-		LoopbackRedirectPaths: testLoopbackPaths,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err = service.Refresh(t.Context(), tokens.RefreshToken); err != nil {
-		t.Fatalf("refresh after restart: %v", err)
-	}
-}
-
-func TestFormEscapesClientNameAndForbidsFraming(t *testing.T) {
-	auth := bareAuth(t)
-	body, _ := json.Marshal(oauthModel.RegisterClientReq{ClientName: "<script>alert(1)</script>", RedirectURIs: []string{testRedirect}})
-	registered, err := http.Post(auth.url+"/oauth/register", "application/json", strings.NewReader(string(body)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer registered.Body.Close()
-	var res oauthModel.RegisterClientRes
-	json.NewDecoder(registered.Body).Decode(&res)
-
-	sum := sha256.Sum256([]byte(testVerifier))
-	query := url.Values{"client_id": {res.ClientID}, "redirect_uri": {testRedirect}, "response_type": {"code"}, "code_challenge": {base64.RawURLEncoding.EncodeToString(sum[:])}, "code_challenge_method": {"S256"}}
-	form, err := http.Get(auth.url + "/oauth/authorize?" + query.Encode())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer form.Body.Close()
-	page, _ := io.ReadAll(form.Body)
-	if strings.Contains(string(page), "<script>") {
-		t.Error("client name is not escaped")
-	}
-	if !strings.Contains(string(page), "claude.ai") {
-		t.Error("redirect host is not shown")
-	}
-	if form.Header.Get("X-Frame-Options") != "DENY" {
-		t.Error("framing allowed")
+	if *auth.jwksCalls != 1 {
+		t.Fatalf("JWKS read %d times", *auth.jwksCalls)
 	}
 }

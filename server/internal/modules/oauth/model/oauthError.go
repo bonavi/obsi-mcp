@@ -15,9 +15,3 @@ func (e *OAuthError) Error() string {
 func NewOAuthError(code, description string) *OAuthError {
 	return &OAuthError{Code: code, Description: description}
 }
-
-// ErrInvalidCredentials — неверный пароль: клиенту не уходит, форма показывает
-var ErrInvalidCredentials = NewOAuthError("access_denied", "invalid password")
-
-// ErrTooManyAttempts — вход временно закрыт после неудачных попыток
-var ErrTooManyAttempts = NewOAuthError("access_denied", "too many attempts")

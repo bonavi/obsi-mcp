@@ -44,3 +44,11 @@ var Conflict = errors.ErrorType{
 	LogAs:     errors.LogAsWarning,
 	HumanText: "note state conflict",
 }
+
+// Unauthorized — токен не прошёл проверку
+var Unauthorized = errors.ErrorType{
+	Name:      "Unauthorized",
+	HTTPCode:  http.StatusUnauthorized,
+	LogAs:     errors.LogAsWarning,
+	HumanText: "unauthorized",
+}

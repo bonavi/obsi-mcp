@@ -10,7 +10,8 @@ const (
 	defaultClientName  = "MCP-клиент" // Название, если клиент его не указал
 )
 
-// RegisterClient регистрирует клиента динамически. Состояние не создаётся: всё лежит в подписанном client_id
+// RegisterClient — регистрация-заглушка (RFC 7591): любой клиент получает заранее заведённый
+// в Authentik client_id. Так подключение остаётся в один клик, а в Authentik один провайдер на базу
 func (s *OAuthService) RegisterClient(req model.RegisterClientReq) (model.RegisterClientRes, error) {
 	var res model.RegisterClientRes
 
@@ -33,13 +34,8 @@ func (s *OAuthService) RegisterClient(req model.RegisterClientReq) (model.Regist
 		name = string([]rune(name)[:maximalNameLength])
 	}
 
-	// Выдаём подписанный идентификатор
-	clientID, err := s.signClient(model.Client{Name: name, RedirectURIs: req.RedirectURIs})
-	if err != nil {
-		return res, err
-	}
 	return model.RegisterClientRes{
-		ClientID:                clientID,
+		ClientID:                s.config.ClientID,
 		ClientName:              name,
 		RedirectURIs:            req.RedirectURIs,
 		TokenEndpointAuthMethod: "none",

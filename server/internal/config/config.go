@@ -22,13 +22,13 @@ type Config struct {
 		PublicURL string `env:"MCP_PUBLIC_URL,notEmpty"` // Канонический публичный URL без завершающего слэша
 	}
 
-	// Вход единственного пользователя и токены
+	// Вход через Authentik: MCP проверяет его access-токены, клиентам отдаёт фасад метаданных и регистрации
 	Auth struct {
-		PasswordHash    string        `env:"AUTH_PASSWORD_HASH,notEmpty"`     // Хэш пароля argon2id, см. cmd/hashPassword
-		SigningKey      string        `env:"AUTH_TOKEN_SIGNING_KEY,notEmpty"` // Ключ подписи токенов
-		AccessTokenTTL  time.Duration `env:"AUTH_ACCESS_TOKEN_TTL,notEmpty"`  // Срок жизни access-токена
-		RefreshTokenTTL time.Duration `env:"AUTH_REFRESH_TOKEN_TTL,notEmpty"` // Срок жизни refresh-токена
-		StateFile       string        `env:"AUTH_STATE_FILE,notEmpty"`        // Файл с refresh-сессиями, вне базы заметок
+		Issuer       string `env:"AUTH_ISSUER,notEmpty"`        // issuer провайдера Authentik, https://auth.../application/o/<slug>/
+		ClientID     string `env:"AUTH_CLIENT_ID,notEmpty"`     // client_id провайдера: выдаётся клиентам и сверяется с aud
+		AuthorizeURL string `env:"AUTH_AUTHORIZE_URL,notEmpty"` // Публичный адрес авторизации Authentik
+		TokenURL     string `env:"AUTH_TOKEN_URL,notEmpty"`     // Публичный адрес выдачи токенов Authentik
+		JWKSURL      string `env:"AUTH_JWKS_URL,notEmpty"`      // Ключи подписи провайдера, изнутри кластера
 
 		LoopbackRedirectPaths []string `env:"AUTH_LOOPBACK_REDIRECT_PATHS,notEmpty"` // Пути возврата локальных клиентов на localhost: /callback — Claude Code, /mcp-oauth-callback — LM Studio
 	}
