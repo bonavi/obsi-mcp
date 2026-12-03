@@ -15,4 +15,4 @@ cd server && go test -race ./...
 
 Переменные окружения обязательные, список в `compose.test.yaml`.
 
-Вход по OAuth 2.1 для одного пользователя, без базы данных. Хэш пароля: `cd server && go run ./cmd/hashPassword`, пароль читается из stdin. Файл `AUTH_STATE_FILE` должен лежать на отдельном томе вне базы.
+Вход через Authentik (OAuth 2.1). Сервер проверяет access-токены провайдера по его JWKS: подпись, срок, `iss` = `AUTH_ISSUER`, `aud` = `AUTH_CLIENT_ID`. Клиентам он отдаёт фасад: метаданные Authorization Server, регистрацию-заглушку (RFC 7591), которая выдаёт всем заранее заведённый `AUTH_CLIENT_ID`, и `/oauth/authorize`, который перенаправляет в Authentik и добавляет scope `offline_access` для refresh-токена. Токены клиенты получают у Authentik напрямую (`AUTH_TOKEN_URL`). Провайдеры заведены blueprint'ом в homeLab (`k8s/config/authentik`).

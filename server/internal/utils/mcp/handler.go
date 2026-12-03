@@ -16,7 +16,7 @@ const (
 
 // NewHandler оборачивает MCP-сервер в HTTP: Bearer-токен проверяется до транспорта, затем
 // Streamable HTTP без сессий — каждый запрос независим и переживает перезапуск пода
-func NewHandler(server *sdk.Server, sessionChecker SessionChecker, publicURL string) http.Handler {
+func NewHandler(server *sdk.Server, tokenChecker TokenChecker, publicURL string) http.Handler {
 	transport := sdk.NewStreamableHTTPHandler(
 		func(*http.Request) *sdk.Server { return server },
 		&sdk.StreamableHTTPOptions{ //nolint:exhaustruct
@@ -31,7 +31,7 @@ func NewHandler(server *sdk.Server, sessionChecker SessionChecker, publicURL str
 		transport.ServeHTTP(writer, request)
 	})
 
-	requireToken := sdkAuth.RequireBearerToken(NewTokenVerifier(sessionChecker), &sdkAuth.RequireBearerTokenOptions{ //nolint:exhaustruct
+	requireToken := sdkAuth.RequireBearerToken(NewTokenVerifier(tokenChecker), &sdkAuth.RequireBearerTokenOptions{ //nolint:exhaustruct
 		ResourceMetadataURL:    publicURL + ResourceMetadataPath,
 		AllowMissingExpiration: true,
 	})

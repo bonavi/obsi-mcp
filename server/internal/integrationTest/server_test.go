@@ -62,7 +62,7 @@ func setup(t *testing.T) (*httptest.Server, *sdk.ClientSession, string) {
 
 	client := sdk.NewClient(&sdk.Implementation{Name: "test", Version: "1"}, nil)
 	session, err := client.Connect(context.Background(), &sdk.StreamableClientTransport{
-		Endpoint: testServer.URL + "/", HTTPClient: &http.Client{Transport: bearerTransport{auth.login(t).AccessToken}},
+		Endpoint: testServer.URL + "/", HTTPClient: &http.Client{Transport: bearerTransport{auth.token(t)}},
 	}, nil)
 	if err != nil {
 		t.Fatal(err)

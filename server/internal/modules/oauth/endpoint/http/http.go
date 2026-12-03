@@ -1,10 +1,10 @@
-// Package http — HTTP-эндпоинты Authorization Server: метаданные, регистрация, форма входа, токены
+// Package http — HTTP-эндпоинты фасада Authorization Server: метаданные, регистрация, авторизация
 package http
 
 import (
-	"context"
 	stdErrors "errors"
 	"net/http"
+	"net/url"
 	"pkg/log"
 	"server/internal/modules/oauth/model"
 	oauthService "server/internal/modules/oauth/service"
@@ -14,19 +14,17 @@ const maximalFormBytes = 64 << 10 // Максимальный размер те�
 
 var _ OAuthService = new(oauthService.OAuthService)
 
-// OAuthService — интерфейс Authorization Server
+// OAuthService — интерфейс фасада
 type OAuthService interface {
 	PublicURL() string
+	TokenURL() string
 	RegisterClient(model.RegisterClientReq) (model.RegisterClientRes, error)
-	ValidateAuthorize(model.AuthorizeReq) (model.Client, error)
-	GrantCode(model.GrantCodeReq) (string, error)
-	ExchangeCode(context.Context, model.ExchangeCodeReq) (model.TokenRes, error)
-	Refresh(context.Context, string) (model.TokenRes, error)
+	AuthorizeURL(url.Values) string
 }
 
 // OAuthEndpoint — HTTP-обработчики OAuth
 type OAuthEndpoint struct {
-	oauthService OAuthService // Authorization Server
+	oauthService OAuthService // Фасад
 }
 
 // NewOAuthEndpoint создает обработчики OAuth
@@ -39,9 +37,7 @@ func (e *OAuthEndpoint) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /.well-known/oauth-authorization-server", e.Metadata)
 	mux.HandleFunc("GET /.well-known/oauth-authorization-server/", e.Metadata)
 	mux.HandleFunc("POST /oauth/register", e.RegisterClient)
-	mux.HandleFunc("GET /oauth/authorize", e.AuthorizeForm)
-	mux.HandleFunc("POST /oauth/authorize", e.AuthorizeSubmit)
-	mux.HandleFunc("POST /oauth/token", e.Token)
+	mux.HandleFunc("GET /oauth/authorize", e.Authorize)
 }
 
 // oauthError извлекает ошибку протокола; любая другая ошибка — server_error с записью в лог
