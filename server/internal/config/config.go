@@ -30,14 +30,14 @@ type Config struct {
 		TokenURL     string `env:"AUTH_TOKEN_URL,notEmpty"`     // Публичный адрес выдачи токенов Authentik
 		JWKSURL      string `env:"AUTH_JWKS_URL,notEmpty"`      // Ключи подписи провайдера, изнутри кластера
 
-		LoopbackRedirectPaths []string `env:"AUTH_LOOPBACK_REDIRECT_PATHS,notEmpty"` // Пути возврата локальных клиентов на localhost: /callback — Claude Code, /mcp-oauth-callback — LM Studio
+		LoopbackRedirectPaths []string `env:"AUTH_LOOPBACK_REDIRECT_PATHS"` // Пути возврата локальных клиентов на localhost; пусто — любой путь
 	}
 
 	Logger log.LoggerSettingsEnv // Настройки логгера
 
 	Vault struct {
-		Directory string   `env:"VAULT_DIR,notEmpty"`        // Папка с клоном базы
-		DenyPaths []string `env:"VAULT_DENY_PATHS,notEmpty"` // Папки, недоступные через инструменты
+		Directory string   `env:"VAULT_DIR,notEmpty"` // Папка с клоном базы
+		DenyPaths []string `env:"VAULT_DENY_PATHS"`   // Папки, недоступные через инструменты; пусто — только скрытые
 	}
 
 	Git struct {

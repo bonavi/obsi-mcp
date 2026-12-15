@@ -41,7 +41,7 @@ func NewNoteRepository(root string, denyPaths []string) (*NoteRepository, error)
 	for _, denyPath := range denyPaths {
 		denyPath = strings.Trim(norm.NFC.String(strings.TrimSpace(denyPath)), "/")
 		if denyPath == "" {
-			return nil, errors.InternalServer.New("empty deny path")
+			continue
 		}
 		normalized = append(normalized, strings.ToLower(denyPath))
 	}
