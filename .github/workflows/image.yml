@@ -1,0 +1,28 @@
+name: image
+
+# Образ собирается по тегу релиза: git tag vX.Y.Z && git push origin vX.Y.Z. Пересборка — новым патч-тегом
+on:
+  push:
+    tags: ['v*']
+
+# Сборки одного тега не идут параллельно, идущая сборка не отменяется
+concurrency:
+  group: image-${{ github.ref }}
+
+# packages — пуш в ghcr.io; id-token reusable-deploy объявляет для входа в Vault (здесь не нужен)
+permissions:
+  contents: read
+  packages: write
+  id-token: write
+
+jobs:
+  # Общая сборка из devops_common: теги :<тег>, :latest, :build-<sha>
+  image:
+    uses: bonavi/devops_common/.github/workflows/reusable-deploy.yml@main
+    with:
+      image_name: bonavi/obsi-mcp
+      # Только сборка: выкатка на pi — helmfile apply в homeLab/devops (latest закрепляется digest-ом)
+      deploy_method: none
+      # arm64 — pi, amd64 — knowledge-mcp; Dockerfile кросс-компилирует Go
+      platforms: linux/amd64,linux/arm64
+    secrets: inherit
