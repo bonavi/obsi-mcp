@@ -11,3 +11,7 @@ submodule-update:
 
 e2e:
 	./scripts/e2e.sh
+
+# Образ из git-тега на HEAD → ghcr: тег версии и latest. PUSH=0 — только собрать
+image:
+	PUSH=$(or $(PUSH),1) ./scripts/image.sh
