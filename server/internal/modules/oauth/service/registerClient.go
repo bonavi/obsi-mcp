@@ -15,13 +15,13 @@ const (
 func (s *OAuthService) RegisterClient(req model.RegisterClientReq) (model.RegisterClientRes, error) {
 	var res model.RegisterClientRes
 
-	// Проверяем адреса возврата
+	// Проверяем форму адресов возврата. Разрешён ли адрес, проверит Authentik
 	if len(req.RedirectURIs) == 0 || len(req.RedirectURIs) > maximalRedirectURI {
 		return res, model.NewOAuthError("invalid_redirect_uri", "redirect_uris is required")
 	}
 	for _, redirectURI := range req.RedirectURIs {
-		if !s.isAllowedRedirectURI(redirectURI) {
-			return res, model.NewOAuthError("invalid_redirect_uri", "redirect_uri is not allowed")
+		if !isValidRedirectURI(redirectURI) {
+			return res, model.NewOAuthError("invalid_redirect_uri", "redirect_uri is malformed")
 		}
 	}
 

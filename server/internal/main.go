@@ -101,12 +101,11 @@ func run() error {
 
 	// Настраиваем вход через Authentik
 	oauth := oauthService.NewOAuthService(oauthNetwork.NewOAuthNetwork(conf.Auth.JWKSURL), oauthModel.Config{
-		PublicURL:         conf.MCP.PublicURL,
-		Issuer:            conf.Auth.Issuer,
-		ClientID:          conf.Auth.ClientID,
-		AuthorizeURL:      conf.Auth.AuthorizeURL,
-		TokenURL:          conf.Auth.TokenURL,
-		LoopbackRedirects: conf.Auth.LoopbackRedirectPaths,
+		PublicURL:    conf.MCP.PublicURL,
+		Issuer:       conf.Auth.Issuer,
+		ClientID:     conf.Auth.ClientID,
+		AuthorizeURL: conf.Auth.AuthorizeURL,
+		TokenURL:     conf.Auth.TokenURL,
 	})
 
 	// Настраиваем MCP-сервер: инструменты регистрируют модули в своих endpoint/mcp
