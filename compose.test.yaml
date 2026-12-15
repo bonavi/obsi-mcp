@@ -23,6 +23,7 @@ services:
       LOG_FORMAT: json
       VAULT_DIR: /vault
       VAULT_DENY_PATHS: "Здоровье,Личное"
+      VAULT_WRITE_EXTENSIONS: ".md,.canvas"
       GIT_REMOTE: origin
       GIT_BRANCH: main
       GIT_AUTHOR_NAME: claude-test

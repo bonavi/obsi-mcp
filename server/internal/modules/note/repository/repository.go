@@ -23,12 +23,13 @@ var (
 
 // NoteRepository — доступ к файлам базы и все ограничения на пути
 type NoteRepository struct {
-	root      string   // Абсолютный путь к базе без симлинков
-	denyPaths []string // Запрещённые папки в NFC и нижнем регистре
+	root            string          // Абсолютный путь к базе без симлинков
+	denyPaths       []string        // Запрещённые папки в NFC и нижнем регистре
+	writeExtensions map[string]bool // Расширения, которые можно менять, в нижнем регистре с точкой; пусто — менять нельзя ничего
 }
 
 // NewNoteRepository создаёт репозиторий заметок
-func NewNoteRepository(root string, denyPaths []string) (*NoteRepository, error) {
+func NewNoteRepository(root string, denyPaths []string, writeExtensions []string) (*NoteRepository, error) {
 
 	// Раскрываем симлинки в корне, чтобы сравнивать с ним настоящие пути
 	realRoot, err := filepath.EvalSymlinks(root)
@@ -46,5 +47,11 @@ func NewNoteRepository(root string, denyPaths []string) (*NoteRepository, error)
 		normalized = append(normalized, strings.ToLower(denyPath))
 	}
 
-	return &NoteRepository{root: realRoot, denyPaths: normalized}, nil
+	// Проверяем и нормализуем разрешённые для изменения расширения
+	allowedExtensions, err := normalizeWriteExtensions(writeExtensions)
+	if err != nil {
+		return nil, err
+	}
+
+	return &NoteRepository{root: realRoot, denyPaths: normalized, writeExtensions: allowedExtensions}, nil
 }

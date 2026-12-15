@@ -15,4 +15,7 @@ cd server && go test -race ./...
 
 Переменные окружения обязательные, список в `compose.test.yaml`.
 
+- `VAULT_DENY_PATHS` — папки через запятую, недоступные инструментам. Пусто — закрыты только скрытые (`.git`, `.obsidian`…).
+- `VAULT_WRITE_EXTENSIONS` — расширения через запятую, которые можно менять инструментами `write`, `replace`, `append`, `move` (например `.md,.canvas`). Пусто — база только для чтения. Читать можно `.md` и `.canvas`, другое расширение в списке не даст серверу стартовать. Изменение файла с другим расширением возвращает ошибку `changing files with extension ".x" is not allowed, allowed: …`.
+
 Вход через Authentik (OAuth 2.1). Сервер проверяет access-токены провайдера по его JWKS: подпись, срок, `iss` = `AUTH_ISSUER`, `aud` = `AUTH_CLIENT_ID`. Клиентам он отдаёт фасад: метаданные Authorization Server, регистрацию-заглушку (RFC 7591), которая выдаёт всем заранее заведённый `AUTH_CLIENT_ID`, и `/oauth/authorize`, который перенаправляет в Authentik и добавляет scope `offline_access` для refresh-токена. Токены клиенты получают у Authentik напрямую (`AUTH_TOKEN_URL`). Провайдеры заведены blueprint'ом в homeLab (`k8s/config/authentik`).
