@@ -29,8 +29,6 @@ type Config struct {
 		AuthorizeURL string `env:"AUTH_AUTHORIZE_URL,notEmpty"` // Публичный адрес авторизации Authentik
 		TokenURL     string `env:"AUTH_TOKEN_URL,notEmpty"`     // Публичный адрес выдачи токенов Authentik
 		JWKSURL      string `env:"AUTH_JWKS_URL,notEmpty"`      // Ключи подписи провайдера, изнутри кластера
-
-		LoopbackRedirectPaths []string `env:"AUTH_LOOPBACK_REDIRECT_PATHS"` // Пути возврата локальных клиентов на localhost; пусто — любой путь
 	}
 
 	Logger log.LoggerSettingsEnv // Настройки логгера

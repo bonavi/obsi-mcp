@@ -30,9 +30,6 @@ const (
 	testRedirect = "https://claude.ai/api/mcp/auth_callback" // Адрес возврата в тестах
 )
 
-// testLoopbackPaths — пути возврата локальных клиентов в тестах, как в проде
-var testLoopbackPaths = []string{"/callback", "/mcp-oauth-callback"}
-
 // noRedirectClient не следует за редиректами: нужен их адрес
 var noRedirectClient = &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }} //nolint:exhaustruct
 
@@ -72,7 +69,6 @@ func newAuthServer(t *testing.T, server *sdk.Server) (*httptest.Server, *authSer
 	service := oauthService.NewOAuthService(oauthNetwork.NewOAuthNetwork(provider.URL+"/jwks/"), oauthModel.Config{
 		PublicURL: testServer.URL, Issuer: auth.issuer, ClientID: testClientID,
 		AuthorizeURL: provider.URL + "/application/o/authorize/", TokenURL: auth.tokenURL,
-		LoopbackRedirects: testLoopbackPaths,
 	})
 	oauthEndpointHTTP.NewOAuthEndpoint(service).Register(mux)
 	mux.Handle("GET "+mcpTransport.ResourceMetadataPath, mcpTransport.NewResourceMetadataHandler(testServer.URL))
@@ -179,12 +175,12 @@ func TestDiscovery(t *testing.T) {
 
 func TestRegisterGivesProviderClient(t *testing.T) {
 	auth := bareAuth(t)
-	for _, redirect := range []string{testRedirect, "http://localhost:5555/callback", "http://127.0.0.1:1/mcp-oauth-callback"} {
+	for _, redirect := range []string{testRedirect, "http://localhost:5555/callback", "http://127.0.0.1:1/callback/3r6wtZ9rD-vc", "https://antigravity.google/oauth-callback"} {
 		if status, clientID := auth.register(t, redirect); status != http.StatusCreated || clientID != testClientID {
 			t.Errorf("%s: %d %q", redirect, status, clientID)
 		}
 	}
-	for _, redirect := range []string{"https://evil.example/cb", "http://localhost:5555/other", "http://evil.example/callback", "https://claude.ai/other"} {
+	for _, redirect := range []string{"", "/callback", "http://localhost:1/callback#x", "not a url"} {
 		if status, _ := auth.register(t, redirect); status != http.StatusBadRequest {
 			t.Errorf("%s: %d", redirect, status)
 		}
