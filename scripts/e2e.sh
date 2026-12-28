@@ -72,6 +72,14 @@ tool append '{"path":"note.md","text":"забыт коммит"}' >/dev/null
 sleep 10
 check "страховочный автокоммит" "$(git -C "$E2E_DIR/bare.git" log -1 --format=%s main | cut -c1-5)" "auto:"
 
+# Брошенная блокировка: старую сервер снимает сам и коммитит дальше
+touch -t 202001010000 "$E2E_DIR/server/.git/index.lock"
+tool append '{"path":"note.md","text":"после блокировки"}' >/dev/null
+sleep 10
+check "брошенная блокировка снята" "$([ -e "$E2E_DIR/server/.git/index.lock" ] && echo есть || echo нет)" нет
+check "коммит после блокировки" "$(git -C "$E2E_DIR/bare.git" show main:note.md | grep -c 'после блокировки')" 1
+check "метрика успешной синхронизации" "$(curl -s http://127.0.0.1:18090/metrics | awk '/^obsi_mcp_git_last_success/{print ($2>1.7e9)?"да":"нет"}')" да
+
 # Конфликт: Mac и сервер правят одну строку между синками.
 compose pause >/dev/null 2>&1
 cd "$E2E_DIR/mac"; git pull -q origin main; echo от-мака > c.md; $G commit -qam mac; git push -q origin main; MAC=$(git rev-parse HEAD); cd - >/dev/null

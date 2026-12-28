@@ -5,7 +5,10 @@ import (
 	"time"
 )
 
-const commandTimeout = 2 * time.Minute // Предельное время команды git
+const (
+	commandTimeout   = 2 * time.Minute  // Предельное время команды git
+	terminationDelay = 10 * time.Second // Время git на завершение после SIGTERM
+)
 
 // GitSyncRepository — команды git над клоном
 type GitSyncRepository struct {

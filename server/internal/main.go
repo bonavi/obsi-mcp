@@ -18,6 +18,7 @@ import (
 	"github.com/gofiber/fiber/v2"
 	"github.com/gofiber/fiber/v2/middleware/adaptor"
 	"github.com/gofiber/fiber/v2/middleware/healthcheck"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"golang.org/x/sync/errgroup"
 
 	"server/internal/config"
@@ -135,6 +136,7 @@ func run() error {
 		ReadinessProbe:    fiber2.NewReadyHandler(nil),
 		ReadinessEndpoint: "",
 	}))
+	serviceHTTPServer.Get("/metrics", adaptor.HTTPHandler(promhttp.Handler()))
 	serviceHTTPServer.Get("/version", middleware.NewVersionHandler(version, build, buildDate, hostname))
 
 	// Создаем wait группу
