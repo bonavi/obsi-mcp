@@ -23,6 +23,7 @@ type GitSyncRepository interface {
 	PushCurrentBranch(context.Context) error
 	ResetToRemote(context.Context) error
 	IsOlderThan(string, time.Time) bool
+	RemoveStaleLocks(time.Time) ([]string, error)
 }
 
 // GitSyncService — коммиты и синхронизация клона с удалённым репозиторием
