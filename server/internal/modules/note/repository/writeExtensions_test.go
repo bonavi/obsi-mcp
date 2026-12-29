@@ -18,7 +18,7 @@ func newRepositoryWithExtensions(t *testing.T, writeExtensions []string) (*NoteR
 	}
 	os.WriteFile(filepath.Join(root, "a.md"), []byte("a\n"), 0o644)
 	os.WriteFile(filepath.Join(root, "b.canvas"), []byte("{}"), 0o644)
-	repository, err := NewNoteRepository(root, nil, writeExtensions)
+	repository, err := NewNoteRepository(root, nil, []string{".md", ".canvas"}, writeExtensions)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,11 +55,5 @@ func TestWriteExtensionsEmptyMeansReadOnly(t *testing.T) {
 	_, err := repository.Write(model.WriteReq{Path: "a.md", Content: "x", ExpectedHash: ""})
 	if !hasType(err, errors.Forbidden) || !strings.Contains(err.Error(), "VAULT_WRITE_EXTENSIONS is empty") {
 		t.Errorf("Write(a.md) = %v, want disabled", err)
-	}
-}
-
-func TestWriteExtensionsRejectUnreadable(t *testing.T) {
-	if _, err := NewNoteRepository(t.TempDir(), nil, []string{".md", ".png"}); err == nil {
-		t.Error("NewNoteRepository with .png succeeded, want error")
 	}
 }

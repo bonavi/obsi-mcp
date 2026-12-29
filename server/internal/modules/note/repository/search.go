@@ -7,6 +7,7 @@ import (
 	"server/internal/modules/note/model"
 	"server/internal/utils/errors"
 	"strings"
+	"unicode/utf8"
 
 	"golang.org/x/text/unicode/norm"
 )
@@ -34,12 +35,17 @@ func (r *NoteRepository) Search(req model.SearchReq) (model.SearchResult, error)
 			}
 			return nil
 		}
-		if entry.IsDir() || !entry.Type().IsRegular() || !readableExtensions[strings.ToLower(filepath.Ext(currentPath))] {
+		if entry.IsDir() || !entry.Type().IsRegular() || !r.readExtensions[strings.ToLower(filepath.Ext(currentPath))] {
 			return nil
 		}
 		content, err := os.ReadFile(currentPath)
 		if err != nil {
 			return err
+		}
+
+		// Не текст пропускаем: прочитать его всё равно нельзя
+		if !utf8.Valid(content) {
+			return nil
 		}
 
 		// Собираем подходящие строки

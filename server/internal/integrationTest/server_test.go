@@ -46,7 +46,7 @@ func setup(t *testing.T) (*httptest.Server, *sdk.ClientSession, string) {
 	os.WriteFile(filepath.Join(directory, "Здоровье/x.md"), []byte("тайна"), 0o644)
 	os.WriteFile(filepath.Join(directory, "a.md"), []byte("hello\n"), 0o644)
 
-	notes, err := noteRepository.NewNoteRepository(directory, []string{"Здоровье"}, []string{".md", ".canvas"})
+	notes, err := noteRepository.NewNoteRepository(directory, []string{"Здоровье"}, []string{".md", ".canvas"}, []string{".md", ".canvas"})
 	if err != nil {
 		t.Fatal(err)
 	}
