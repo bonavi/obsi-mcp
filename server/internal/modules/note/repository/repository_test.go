@@ -30,7 +30,7 @@ func setup(t *testing.T) (*NoteRepository, string) {
 	put(".obsidian/app.md", "alpha\n")
 	put("CLAUDE.md", "rules\n")
 	put("pic.png", "bin")
-	v, err := NewNoteRepository(root, []string{"Здоровье", " ", ""})
+	v, err := NewNoteRepository(root, []string{"Здоровье", " ", ""}, []string{".md", "canvas"})
 	if err != nil {
 		t.Fatal(err)
 	}
