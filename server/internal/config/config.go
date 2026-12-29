@@ -34,9 +34,10 @@ type Config struct {
 	Logger log.LoggerSettingsEnv // Настройки логгера
 
 	Vault struct {
-		Directory       string   `env:"VAULT_DIR,notEmpty"`     // Папка с клоном базы
-		DenyPaths       []string `env:"VAULT_DENY_PATHS"`       // Папки, недоступные через инструменты; пусто — только скрытые
-		WriteExtensions []string `env:"VAULT_WRITE_EXTENSIONS"` // Расширения, которые можно менять (.md,.canvas); пусто — база только для чтения
+		Directory       string   `env:"VAULT_DIR,notEmpty"`             // Папка с клоном базы
+		DenyPaths       []string `env:"VAULT_DENY_PATHS"`               // Папки, недоступные через инструменты; пусто — только скрытые
+		ReadExtensions  []string `env:"VAULT_READ_EXTENSIONS,notEmpty"` // Расширения текстовых файлов, доступные через инструменты (.md,.canvas)
+		WriteExtensions []string `env:"VAULT_WRITE_EXTENSIONS"`         // Какие из них можно менять; пусто — база только для чтения
 	}
 
 	Git struct {

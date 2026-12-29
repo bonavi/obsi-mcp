@@ -39,7 +39,7 @@ func (r *NoteRepository) List(req model.ListReq) (model.ListResult, error) {
 		if r.isDenied(relativePath) || item.Type()&fs.ModeSymlink != 0 {
 			continue
 		}
-		if !item.IsDir() && !readableExtensions[strings.ToLower(path.Ext(relativePath))] {
+		if !item.IsDir() && !r.readExtensions[strings.ToLower(path.Ext(relativePath))] {
 			continue
 		}
 		result.Items = append(result.Items, model.Entry{Path: relativePath, IsDirectory: item.IsDir()})

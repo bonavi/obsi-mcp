@@ -8,7 +8,7 @@ import (
 
 // resolveNotePath разрешает путь к файлу заметки
 func (r *NoteRepository) resolveNotePath(relativePath string) (string, error) {
-	if !readableExtensions[strings.ToLower(path.Ext(relativePath))] {
+	if !r.readExtensions[strings.ToLower(path.Ext(relativePath))] {
 		return "", errors.Forbidden.New(deniedPathMessage)
 	}
 	return r.resolvePath(relativePath)

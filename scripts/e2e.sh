@@ -63,6 +63,9 @@ check "устаревший хэш" "$(tool replace "$STALE" | iserr)" True
 check "после устаревшего хэша заметка цела" "$(sed -n 2p "$E2E_DIR/server/note.md")" лог
 check "чтение запрещённой папки" "$(tool read '{"path":"Здоровье/x.md"}' | iserr)" True
 check "выход за базу" "$(tool read '{"path":"../../etc/passwd.md"}' | iserr)" True
+check "запись .http" "$(tool write '{"path":"api.http","content":"GET https://example.invalid"}' | iserr)" False
+check "чтение .http" "$(tool read '{"path":"api.http"}' | field content)" "GET https://example.invalid"
+check "запись .canvas запрещена" "$(tool write '{"path":"x.canvas","content":"{}"}' | iserr)" True
 check "запись в .git" "$(tool write '{"path":".git/hooks/x.md","content":"x"}' | iserr)" True
 check "поиск не видит тайну" "$(tool search '{"query":"тайна"}' | field hits | tr -d "[]")" ""
 check "коммит от Claude" "$(tool commit '{"message":"правка заметки"}' | field committed)" True

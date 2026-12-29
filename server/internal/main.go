@@ -95,7 +95,7 @@ func run() error {
 	)
 
 	// Собираем модуль заметок
-	notes, err := noteRepository.NewNoteRepository(conf.Vault.Directory, conf.Vault.DenyPaths, conf.Vault.WriteExtensions)
+	notes, err := noteRepository.NewNoteRepository(conf.Vault.Directory, conf.Vault.DenyPaths, conf.Vault.ReadExtensions, conf.Vault.WriteExtensions)
 	if err != nil {
 		return err
 	}
